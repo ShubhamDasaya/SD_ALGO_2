@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SD_ALGO_2 · Trading Desk</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#11161d; --panel2:#151b23; --line:#1f2833; --line2:#2a3542;
+    --text:#e6edf3; --muted:#8b98a5; --faint:#5b6773;
+    --green:#22c55e; --green-bg:rgba(34,197,94,.12); --red:#ef4444; --red-bg:rgba(239,68,68,.12);
+    --amber:#f59e0b; --amber-bg:rgba(245,158,11,.12); --blue:#60a5fa; --blue-bg:rgba(96,165,250,.12);
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .muted{color:var(--muted)} .faint{color:var(--faint)}
+  .up{color:var(--green)} .down{color:var(--red)} .warn{color:var(--amber)}
+
+  /* ---------- top bar ---------- */
+  header{position:sticky;top:0;z-index:10;background:rgba(11,15,20,.92);backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--line);display:flex;align-items:center;gap:20px;padding:10px 20px;flex-wrap:wrap}
+  .brand{font-weight:700;letter-spacing:.3px}
+  .brand small{display:block;font-weight:400;color:var(--muted);font-size:11px}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line2)}
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+  .pill.green{color:var(--green);background:var(--green-bg);border-color:transparent}
+  .pill.red{color:var(--red);background:var(--red-bg);border-color:transparent}
+  .pill.amber{color:var(--amber);background:var(--amber-bg);border-color:transparent}
+  .pill.blue{color:var(--blue);background:var(--blue-bg);border-color:transparent}
+  .ticker{display:flex;gap:22px;align-items:baseline}
+  .ticker .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .ticker .v{font-size:18px;font-weight:600}
+  .spacer{flex:1}
+
+  /* ---------- tabs ---------- */
+  nav{display:flex;gap:4px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto}
+  nav button{background:none;border:0;color:var(--muted);padding:12px 14px;font:inherit;font-weight:600;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+  nav button:hover{color:var(--text)}
+  nav button.active{color:var(--text);border-bottom-color:var(--blue)}
+  main{padding:20px;max-width:1500px;margin:0 auto}
+  section.tab{display:none} section.tab.active{display:block}
+
+  /* ---------- cards / grid ---------- */
+  .grid{display:grid;gap:16px}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
+  .split{grid-template-columns:minmax(0,1fr) 360px}
+  @media (max-width:1000px){.split{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .card h3{margin:0 0 12px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .big{font-size:28px;font-weight:700;line-height:1.1}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+  .kv dt{color:var(--muted)} .kv dd{margin:0;text-align:right;font-family:var(--mono)}
+  ul.reasons{margin:10px 0 0;padding-left:18px;color:var(--text)} ul.reasons li{margin:4px 0}
+  .note{font-size:12px;color:var(--muted);margin-top:10px}
+  .empty{color:var(--faint);text-align:center;padding:22px 0}
+
+  /* ---------- tables ---------- */
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px;padding:8px 10px;border-bottom:1px solid var(--line)}
+  td{padding:8px 10px;border-bottom:1px solid var(--line)}
+  td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  tr:last-child td{border-bottom:0}
+
+  /* ---------- meters ---------- */
+  .meter{margin:10px 0 14px}
+  .meter .row{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}
+  .bar{height:8px;background:var(--panel2);border-radius:99px;overflow:hidden;position:relative}
+  .bar > i{display:block;height:100%;border-radius:99px;background:var(--blue)}
+  .bar .mark{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);opacity:.8}
+
+  /* ---------- level ladder ---------- */
+  .ladder{display:flex;flex-direction:column;gap:2px}
+  .lvl{display:grid;grid-template-columns:110px 1fr 90px;align-items:center;gap:10px;padding:5px 8px;border-radius:6px;font-size:13px}
+  .lvl .tag{font-size:11px;font-weight:600;color:var(--muted)}
+  .lvl .line{height:1px;background:var(--line2)}
+  .lvl.res .tag{color:#fca5a5} .lvl.sup .tag{color:#86efac} .lvl.exp .tag{color:var(--amber)}
+  .lvl.spot{background:var(--blue-bg)} .lvl.spot .tag,.lvl.spot .px{color:var(--blue);font-weight:700}
+  .lvl.spot .line{background:var(--blue);height:2px}
+  .lvl .px{text-align:right;font-family:var(--mono)}
+
+  /* ---------- plan steps ---------- */
+  .plan{display:grid;grid-template-columns:52px 1fr;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .plan:last-child{border-bottom:0}
+  .plan b{font-size:12px;padding:2px 0;border-radius:6px;text-align:center;height:fit-content}
+  .plan b.ce{background:var(--green-bg);color:var(--green)} .plan b.pe{background:var(--red-bg);color:var(--red)}
+  .plan b.rk{background:var(--blue-bg);color:var(--blue)} .plan b.sk{background:var(--amber-bg);color:var(--amber)}
+
+  /* ---------- controls ---------- */
+  .btn{background:var(--panel2);border:1px solid var(--line2);color:var(--text);padding:9px 14px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
+  .btn:hover{border-color:var(--muted)}
+  .btn.danger{background:var(--red-bg);border-color:rgba(239,68,68,.4);color:#fecaca}
+  .btn.primary{background:var(--blue-bg);border-color:rgba(96,165,250,.4);color:#bfdbfe}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .row-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  input[type=text],select{background:var(--panel2);border:1px solid var(--line2);color:var(--text);padding:8px 10px;border-radius:8px;font:inherit}
+  .check{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:13px}
+  .check input{margin-top:3px}
+  #chart{height:430px}
+  .toast{position:fixed;bottom:20px;right:20px;background:var(--panel2);border:1px solid var(--line2);padding:12px 16px;border-radius:10px;display:none;max-width:360px}
+  .stage{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">SD_ALGO_2<small>NIFTY options · Stocks intraday</small></div>
+  <span id="pMarket" class="pill"><span class="dot"></span><span>—</span></span>
+  <span id="pMode" class="pill"><span class="dot"></span><span>—</span></span>
+  <span id="pBot" class="pill"><span class="dot"></span><span>—</span></span>
+  <div class="spacer"></div>
+  <div class="ticker">
+    <div><div class="k">NIFTY</div><div class="v mono" id="tSpot">—</div></div>
+    <div><div class="k">Change</div><div class="v mono" id="tChg">—</div></div>
+    <div><div class="k">VIX</div><div class="v mono" id="tVix">—</div></div>
+    <div><div class="k">Aaj ka net P&amp;L</div><div class="v mono" id="tPnl">—</div></div>
+    <div><div class="k">Time</div><div class="v mono" id="tTime">—</div></div>
+  </div>
+</header>
+<div id="alertBar" style="display:none;background:var(--red-bg);border-bottom:1px solid rgba(239,68,68,.5);color:#fecaca;padding:10px 20px;font-weight:600"></div>
+<nav id="tabs">
+  <button data-tab="plan" class="active">Aaj ka Plan</button>
+  <button data-tab="options">Options</button>
+  <button data-tab="stocks">Stocks</button>
+  <button data-tab="risk">Risk &amp; Journal</button>
+  <button data-tab="controls">Controls</button>
+</nav>
+
+<main>
+<!-- ======================= PLAN ======================= -->
+<section class="tab active" id="tab-plan">
+  <div class="grid g3">
+    <div class="card">
+      <h3>Buying readiness <span class="faint" id="fFor">—</span></h3>
+      <div class="big" id="fReady">—</div>
+      <ul class="reasons" id="fReasons"></ul>
+      <div class="note" id="fEvidence"></div>
+    </div>
+    <div class="card">
+      <h3>Volatility &amp; gap</h3>
+      <dl class="kv">
+        <dt>India VIX</dt><dd id="fVix">—</dd>
+        <dt>Expected move (1σ)</dt><dd id="fIdm">—</dd>
+        <dt>Expected range</dt><dd id="fRange">—</dd>
+        <dt>Prev range vs move</dt><dd id="fPrevR">—</dd>
+        <dt>Gap</dt><dd id="fGap">—</dd>
+        <dt>Expiry</dt><dd id="fExp">—</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h3>Option chain</h3>
+      <dl class="kv">
+        <dt>Call wall (resistance)</dt><dd id="fCW">—</dd>
+        <dt>Put wall (support)</dt><dd id="fPW">—</dd>
+        <dt>PCR</dt><dd id="fPCR">—</dd>
+        <dt>ATM CE · lot cost</dt><dd id="fCE">—</dd>
+        <dt>ATM PE · lot cost</dt><dd id="fPE">—</dd>
+      </dl>
+      <div class="note" id="fFii"></div>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card">
+      <h3>NIFTY levels <span class="faint">spot ke saath</span></h3>
+      <div class="ladder" id="fLadder"><div class="empty">Forecast ready nahi hai</div></div>
+    </div>
+    <div class="card">
+      <h3>Engine plan</h3>
+      <div class="plan"><b class="ce">CE</b><div id="fPlanCE">—</div></div>
+      <div class="plan"><b class="pe">PE</b><div id="fPlanPE">—</div></div>
+      <div class="plan"><b class="rk">RISK</b><div id="fPlanRisk">—</div></div>
+      <div class="plan"><b class="sk">SKIP</b><div id="fPlanSkip">—</div></div>
+      <div class="plan"><b class="sk">SELL</b><div id="fPlanSell">—</div></div>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card">
+      <h3>Stocks watchlist <span class="faint">pichhle session ke volume movers</span></h3>
+      <table><thead><tr><th>Side</th><th>Stock</th><th class="num">% chg</th><th class="num">Vol×</th><th class="num">PDH</th><th class="num">PDL</th></tr></thead>
+      <tbody id="fStocks"><tr><td colspan="6" class="empty">—</td></tr></tbody></table>
+      <div class="note" id="fStockNote"></div>
+    </div>
+    <div class="card">
+      <h3>Risk budget &amp; checklist <button class="btn" id="btnForecast" style="padding:5px 10px;font-size:12px">Forecast refresh</button></h3>
+      <dl class="kv" id="fRisk"></dl>
+      <div id="fChecklist" style="margin-top:12px"></div>
+      <div class="note" id="fGen"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= OPTIONS ======================= -->
+<section class="tab" id="tab-options">
+  <div class="grid split">
+    <div class="card">
+      <h3>NIFTY 1-min <span class="faint" id="cLegend">ORB · VWAP · PDH/PDL</span></h3>
+      <div id="chart"></div>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>Engine abhi kya soch raha hai</h3>
+        <div id="eDecision" style="font-size:14px">—</div>
+        <div class="meter">
+          <div class="row"><span>Trend-day (closes above VWAP)</span><span class="mono" id="eTrendTxt">—</span></div>
+          <div class="bar" id="eTrendBar"><i style="width:0"></i></div>
+          <div class="note">CE ke liye ≥ <span id="eNeed">75</span>% upar chahiye, PE ke liye ≥ <span id="eNeed2">75</span>% neeche.</div>
+        </div>
+        <dl class="kv">
+          <dt>ORB (09:15-10:00)</dt><dd id="eOrb">—</dd>
+          <dt>ORB span / limit</dt><dd id="eSpan">—</dd>
+          <dt>VWAP</dt><dd id="eVwap">—</dd>
+          <dt>Day high / low</dt><dd id="eHL">—</dd>
+          <dt>Entry window</dt><dd id="eWin">—</dd>
+          <dt>Aaj trade hua</dt><dd id="eDirs">—</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <h3>Open position <span id="pStage" class="stage"></span></h3>
+        <div id="posBox"><div class="empty">Koi position nahi</div></div>
+      </div>
+      <div class="card">
+        <h3>Weekly spread (engine 2) <span id="wkMode" class="pill">—</span></h3>
+        <div id="wkBox"><div class="empty">—</div></div>
+        <div class="note" id="wkNote"></div>
+      </div>
+      <div class="card">
+        <h3>Option chain OI flow <span id="oiBias" class="pill">—</span></h3>
+        <div class="meter">
+          <div class="row"><span class="up">Put writing + call unwinding</span><span class="mono" id="oiBull">—</span></div>
+          <div class="bar"><i id="oiBullBar" style="width:0;background:var(--green)"></i></div>
+        </div>
+        <div class="meter">
+          <div class="row"><span class="down">Call writing + put unwinding</span><span class="mono" id="oiBear">—</span></div>
+          <div class="bar"><i id="oiBearBar" style="width:0;background:var(--red)"></i></div>
+        </div>
+        <dl class="kv"><dt>Call / put wall</dt><dd id="oiWalls">—</dd><dt>PCR</dt><dd id="oiPcr">—</dd><dt>Updated</dt><dd id="oiTime">—</dd></dl>
+        <div class="note">Context only — har trade ke saath journal mein save hota hai.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= STOCKS ======================= -->
+<section class="tab" id="tab-stocks">
+  <div class="grid g3">
+    <div class="card"><h3>Aaj ka stock net</h3><div class="big mono" id="sNet">—</div><div class="note" id="sMeta"></div></div>
+    <div class="card"><h3>Open MTM</h3><div class="big mono" id="sMtm">—</div><div class="note" id="sFree"></div></div>
+    <div class="card"><h3>Scanner</h3><div id="sScan" style="font-size:13px">—</div></div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <h3>Live watchlist (09:31 scan)</h3>
+    <table><thead><tr><th>Stock</th><th>Side</th><th class="num">% chg</th><th class="num">RVOL</th><th class="num">LTP</th><th class="num">VWAP</th><th class="num">15m H / L</th><th class="num">PDH / PDL</th><th>Status</th><th>Note</th></tr></thead>
+    <tbody id="sWatch"><tr><td colspan="10" class="empty">Scan 09:31 par hoga</td></tr></tbody></table>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <h3>Open stock positions</h3>
+    <table><thead><tr><th>Stock</th><th>Side</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">LTP</th><th class="num">SL</th><th class="num">MTM</th><th>Stage</th></tr></thead>
+    <tbody id="sPos"><tr><td colspan="8" class="empty">Koi position nahi</td></tr></tbody></table>
+  </div>
+</section>
+
+<!-- ======================= RISK ======================= -->
+<section class="tab" id="tab-risk">
+  <div class="grid g2">
+    <div class="card">
+      <h3>Aaj ki limits</h3>
+      <div id="rMeters"></div>
+    </div>
+    <div class="card">
+      <h3>Account</h3>
+      <dl class="kv">
+        <dt>Mode</dt><dd id="aMode">—</dd>
+        <dt>Cash (Angel)</dt><dd id="aCash">—</dd>
+        <dt>Collateral</dt><dd id="aColl">—</dd>
+        <dt>Holdings value</dt><dd id="aHold">—</dd>
+        <dt>Options buy bucket (cash)</dt><dd id="aBuy">—</dd>
+        <dt>Stocks bucket</dt><dd id="aStk">—</dd>
+        <dt>Month P&amp;L</dt><dd id="aMonth">—</dd>
+      </dl>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <h3>Aaj ke trades <span class="faint">charges ke baad</span></h3>
+    <table><thead><tr><th>Exit</th><th>Engine</th><th>Symbol</th><th>Type</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Exit</th><th class="num">Net</th><th>Reason</th></tr></thead>
+    <tbody id="rTrades"><tr><td colspan="9" class="empty">Aaj koi trade nahi</td></tr></tbody></table>
+    <div class="note">Poora record: trade_journal.csv</div>
+  </div>
+</section>
+
+<!-- ======================= CONTROLS ======================= -->
+<section class="tab" id="tab-controls">
+  <div class="grid g2">
+    <div class="card">
+      <h3>Bot</h3>
+      <div class="row-actions">
+        <button class="btn" id="btnPause">Pause</button>
+        <button class="btn" id="btnReset">Kill-switch reset</button>
+        <button class="btn danger" id="btnSquare">Emergency square-off (sab band)</button>
+      </div>
+      <div class="note">Square-off sab positions band karke bot ko pause kar deta hai.</div>
+    </div>
+    <div class="card">
+      <h3>Options strategy mode</h3>
+      <div class="row-actions">
+        <select id="selMode"><option value="HYBRID">HYBRID</option><option value="BUY_ONLY">BUY_ONLY</option><option value="SELL_ONLY">SELL_ONLY</option></select>
+        <button class="btn" id="btnMode">Apply</button>
+      </div>
+      <div class="note">Selling sirf tab chalegi jab config mein SELL_MODE ON ho (abhi: <span id="cSell">—</span>).</div>
+    </div>
+    <div class="card">
+      <h3>Execution mode</h3>
+      <div class="row-actions">
+        <button class="btn primary" id="btnPaper">PAPER</button>
+        <input type="text" id="liveConfirm" placeholder="LIVE likho" style="width:120px">
+        <button class="btn danger" id="btnLive">Switch to LIVE</button>
+      </div>
+      <div class="note">LIVE = asli paise. Pehle kam se kam 1 mahina paper trading karein.</div>
+    </div>
+    <div class="card">
+      <h3>Strategy settings (config.py)</h3>
+      <dl class="kv" id="cfg"></dl>
+    </div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const n = (v, d = 2) => (v === null || v === undefined || isNaN(v)) ? "—" : Number(v).toLocaleString("en-IN", {minimumFractionDigits: d, maximumFractionDigits: d});
+const inr = (v, d = 0) => (v === null || v === undefined || isNaN(v)) ? "—" : (v < 0 ? "−₹" : "₹") + n(Math.abs(v), d);
+const sinr = (v) => (v === null || v === undefined) ? "—" : (v > 0 ? "+" : "") + inr(v);
+const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+function pill(el, text, tone){ el.className = "pill " + tone; const t = el.querySelector("span:last-child"); (t || el).textContent = text; }
+function toast(msg){ const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 3500); }
+
+// ---------- tabs ----------
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + b.dataset.tab));
+  localStorage.setItem("sdTab", b.dataset.tab);
+  if (b.dataset.tab === "options" && chart) setTimeout(() => chart.applyOptions({width: $("chart").clientWidth}), 0);
+});
+const savedTab = localStorage.getItem("sdTab");
+if (savedTab) document.querySelector(`#tabs button[data-tab="${savedTab}"]`)?.click();
+
+// ---------- chart ----------
+let chart = null, series = null, priceLines = [], lastCandleCount = -1;
+try {
+  chart = LightweightCharts.createChart($("chart"), {
+    layout: {background: {color: "transparent"}, textColor: "#8b98a5", fontFamily: "system-ui"},
+    grid: {vertLines: {color: "#161d26"}, horzLines: {color: "#161d26"}},
+    rightPriceScale: {borderColor: "#1f2833"}, timeScale: {borderColor: "#1f2833", timeVisible: true, secondsVisible: false},
+    crosshair: {mode: 1}, autoSize: true,
+  });
+  series = chart.addCandlestickSeries({upColor: "#22c55e", downColor: "#ef4444", borderVisible: false, wickUpColor: "#22c55e", wickDownColor: "#ef4444"});
+} catch (e) { $("chart").innerHTML = '<div class="empty">Chart library load nahi hui (internet check karein)</div>'; }
+
+function drawLines(e){
+  if (!series) return;
+  priceLines.forEach(l => series.removePriceLine(l)); priceLines = [];
+  const add = (p, title, color, style = 2) => { if (p) priceLines.push(series.createPriceLine({price: p, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title})); };
+  add(e.orb_high, "ORB H", "#60a5fa", 0); add(e.orb_low, "ORB L", "#60a5fa", 0);
+  add(e.vwap, "VWAP", "#f59e0b", 0); add(e.pdh, "PDH", "#fca5a5"); add(e.pdl, "PDL", "#86efac");
+}
+
+// ---------- forecast ----------
+function renderForecast(f){
+  if (!f || f.status !== "READY") { $("fReady").textContent = "Taiyaar nahi"; $("fReasons").innerHTML = `<li class="muted">${esc(f?.note || "Forecast 08:50 par banega")}</li>`; return; }
+  const r = f.readiness, lv = f.levels, vo = f.volatility, ch = f.option_chain || {};
+  $("fFor").textContent = "for " + f.for_date;
+  $("fReady").textContent = r.label; $("fReady").className = "big " + (r.label === "HIGH" ? "up" : r.label === "LOW" ? "down" : "warn");
+  $("fReasons").innerHTML = r.reasons.map(x => `<li>${esc(x)}</li>`).join("");
+  $("fEvidence").textContent = r.evidence;
+  $("fVix").textContent = n(vo.vix); $("fIdm").textContent = "±" + n(vo.implied_day_move, 0) + " pts";
+  $("fRange").textContent = n(vo.expected_low, 0) + " – " + n(vo.expected_high, 0);
+  $("fPrevR").textContent = n(vo.prev_range, 0) + " pts (" + n(vo.prev_range_vs_idm) + "x)";
+  $("fGap").textContent = f.gap.note; $("fExp").textContent = (f.expiry || "—") + (f.is_expiry_day ? "  · AAJ" : "");
+  $("fCW").textContent = n(ch.call_wall, 0); $("fPW").textContent = n(ch.put_wall, 0); $("fPCR").textContent = n(ch.pcr);
+  const pm = ch.atm_premiums || {};
+  const pr = (x) => x ? `₹${n(x.premium)} · ${inr(x.lot_cost)}${x.fits_cash ? "" : " ⚠"}` : "—";
+  $("fCE").textContent = pr(pm.CE); $("fPE").textContent = pr(pm.PE);
+  $("fFii").textContent = f.fii?.note ? "FII: " + f.fii.note : "";
+  // ladder
+  const spot = lastStatus?.spot;
+  const items = [
+    [lv.r2, "R2", "res"], [lv.r1, "R1", "res"], [lv.pdh, "PDH", "res"], [ch.call_wall, "Call wall", "res"],
+    [lv.cpr_top, "CPR top", ""], [lv.pivot, "Pivot", ""], [lv.cpr_bottom, "CPR bottom", ""], [lv.pdc, "Prev close", ""],
+    [ch.put_wall, "Put wall", "sup"], [lv.pdl, "PDL", "sup"], [lv.s1, "S1", "sup"], [lv.s2, "S2", "sup"],
+    [vo.expected_high, "Exp. high", "exp"], [vo.expected_low, "Exp. low", "exp"],
+  ].filter(x => x[0]);
+  if (spot) items.push([spot, "NIFTY spot", "spot"]);
+  items.sort((a, b) => b[0] - a[0]);
+  $("fLadder").innerHTML = items.map(([p, t, c]) => `<div class="lvl ${c}"><span class="tag">${esc(t)}</span><span class="line"></span><span class="px">${n(p, 1)}</span></div>`).join("");
+  $("fPlanCE").textContent = f.plan_buy.CE; $("fPlanPE").textContent = f.plan_buy.PE;
+  $("fPlanRisk").textContent = f.plan_buy.risk; $("fPlanSkip").textContent = f.plan_buy.skip_if; $("fPlanSell").textContent = f.plan_sell;
+  const rows = []; ["LONG", "SHORT"].forEach(s => (f.plan_stocks[s] || []).forEach(x => rows.push(
+    `<tr><td class="${s === "LONG" ? "up" : "down"}">${s}</td><td><b>${esc(x.name)}</b></td><td class="num ${cls(x.pct)}">${n(x.pct)}%</td><td class="num">${n(x.rvol, 1)}</td><td class="num">${n(x.pdh)}</td><td class="num">${n(x.pdl)}</td></tr>`)));
+  $("fStocks").innerHTML = rows.join("") || '<tr><td colspan="6" class="empty">—</td></tr>';
+  $("fStockNote").textContent = f.plan_stocks.note || "";
+  const rk = f.risk;
+  $("fRisk").innerHTML = `<dt>Options max loss / day</dt><dd>${inr(rk.options_day_cap)}</dd><dt>Stocks max loss / day</dt><dd>${inr(rk.stocks_day_cap)}</dd>
+    <dt>Bot max loss / day</dt><dd>${inr(rk.bot_day_cap)}</dd><dt>Charges budget / day</dt><dd>${inr(rk.charge_budget)}</dd>
+    <dt>Month P&amp;L · room left</dt><dd>${sinr(rk.month_pnl)} · ${inr(rk.month_room)}</dd>`;
+  const key = "sdCheck-" + f.for_date, saved = JSON.parse(localStorage.getItem(key) || "{}");
+  $("fChecklist").innerHTML = f.checklist.map((c, i) => `<label class="check"><input type="checkbox" data-i="${i}" ${saved[i] ? "checked" : ""}><span>${esc(c)}</span></label>`).join("");
+  $("fChecklist").querySelectorAll("input").forEach(cb => cb.onchange = () => { saved[cb.dataset.i] = cb.checked; localStorage.setItem(key, JSON.stringify(saved)); });
+  $("fGen").textContent = "Generated " + f.generated_at + " · auto refresh 08:50 aur 09:10";
+}
+
+// ---------- status ----------
+let lastStatus = null, lastForecast = null;
+function renderStatus(s){
+  lastStatus = s;
+  const e = s.engine || {}, r = s.risk || {};
+  // alerts
+  const al = s.alerts || [];
+  $("alertBar").style.display = al.length ? "block" : "none";
+  $("alertBar").innerHTML = al.map(a => "🚨 " + esc(a)).join("<br>");
+  // header
+  const mk = s.market_status || "—";
+  pill($("pMarket"), s.feed_simulated ? "SIMULATED FEED" : mk === "NSE_LIVE" ? "Market live" : mk === "NSE_HOLIDAY" ? "Market closed" : mk, s.feed_simulated ? "red" : mk === "NSE_LIVE" ? "green" : "amber");
+  pill($("pMode"), s.trading_mode === "LIVE_TRADING" ? "LIVE · real money" : "PAPER", s.trading_mode === "LIVE_TRADING" ? "red" : "blue");
+  const st = s.status || "—";
+  pill($("pBot"), st === "ACTIVE" ? "Bot active" : st === "PAUSED" ? "Paused" : st === "KILL_SWITCH_HALTED" ? "Kill-switch" : "Outside hours", st === "ACTIVE" ? "green" : st === "KILL_SWITCH_HALTED" ? "red" : "amber");
+  $("tSpot").textContent = n(s.spot);
+  $("tChg").innerHTML = s.change == null ? "—" : `<span class="${cls(s.change)}">${s.change > 0 ? "+" : ""}${n(s.change)} (${n(s.change_pct)}%)</span>`;
+  $("tVix").textContent = n(e.vix);
+  $("tPnl").innerHTML = `<span class="${cls(r.bot_net)}">${sinr(r.bot_net)}</span>`;
+  $("tTime").textContent = s.server_time || "—";
+
+  // engine
+  $("eDecision").textContent = e.decision || "—";
+  const up = e.trend_share_up;
+  const need = Math.round((e.trend_needed || .75) * 100);
+  $("eNeed").textContent = need; $("eNeed2").textContent = need;
+  if (up != null) {
+    const pct = Math.round(up * 100);
+    $("eTrendTxt").textContent = `${pct}% upar · ${100 - pct}% neeche`;
+    const bar = $("eTrendBar"); bar.innerHTML = `<i style="width:${pct}%;background:${pct >= need ? "var(--green)" : (100 - pct) >= need ? "var(--red)" : "var(--blue)"}"></i><span class="mark" style="left:${need}%"></span><span class="mark" style="left:${100 - need}%"></span>`;
+  } else $("eTrendTxt").textContent = "VWAP ka intezaar";
+  $("eOrb").textContent = e.orb_low ? `${n(e.orb_low, 1)} – ${n(e.orb_high, 1)}${e.orb_locked ? "" : " (ban raha hai)"}` : "10:00 par lock hoga";
+  $("eSpan").innerHTML = e.orb_span ? `<span class="${e.orb_span > e.buy_span_limit ? "down" : ""}">${n(e.orb_span, 0)}</span> / ${n(e.buy_span_limit, 0)}` : "—";
+  $("eVwap").textContent = n(e.vwap, 1); $("eHL").textContent = e.day_high ? `${n(e.day_high, 1)} / ${n(e.day_low, 1)}` : "—";
+  $("eWin").textContent = e.entry_window || "—"; $("eDirs").textContent = (e.dirs_traded || []).join(", ") || "abhi nahi";
+
+  // chart
+  if (series && s.candles) {
+    if (s.candles.length !== lastCandleCount) { series.setData(s.candles); lastCandleCount = s.candles.length; }
+    else if (s.candles.length) series.update(s.candles[s.candles.length - 1]);
+    drawLines(e);
+  }
+
+  // position
+  const p = s.active_position;
+  if (!p) { $("posBox").innerHTML = '<div class="empty">Koi position nahi</div>'; $("pStage").textContent = ""; }
+  else if (p.type === "OPTION_BUYING") {
+    const stage = p.current_sl > p.entry_premium + 0.3 * p.risk_pts ? ["PROFIT LOCKED", "green"] : p.be_active ? ["BREAK-EVEN (risk-free)", "blue"] : p.current_sl > p.initial_sl ? ["LOSS HALVED", "amber"] : ["INITIAL SL", "amber"];
+    $("pStage").textContent = stage[0]; $("pStage").className = "stage pill " + stage[1];
+    $("posBox").innerHTML = `<div style="font-weight:700;margin-bottom:8px">${esc(p.symbol)} × ${p.qty}${p.simulated_pricing ? ' <span class="warn">(sim price)</span>' : ""}</div>
+      <dl class="kv"><dt>Entry</dt><dd>₹${n(p.entry_premium)}</dd><dt>LTP</dt><dd>₹${n(p.current_premium)}</dd>
+      <dt>Stop</dt><dd>₹${n(p.current_sl)}</dd><dt>Peak</dt><dd>₹${n(p.max_premium)}</dd><dt>1R</dt><dd>${n(p.risk_pts)} pts</dd>
+      <dt>Spot invalidation</dt><dd>${n(p.spot_sl, 1)}</dd><dt>MTM</dt><dd class="${cls(p.unrealized_pnl)}">${sinr(p.unrealized_pnl)}</dd></dl>`;
+  } else {
+    $("pStage").textContent = p.strategy || "SPREAD"; $("pStage").className = "stage pill amber";
+    $("posBox").innerHTML = `<div style="font-weight:700;margin-bottom:8px">${esc(p.symbol)} × ${p.qty}</div>
+      <dl class="kv"><dt>Credit</dt><dd>${n(p.entry_credit_pts)} pts</dd><dt>Cost to close</dt><dd>${n(p.current_premium)} pts</dd>
+      <dt>Target</dt><dd>${inr(p.target_pnl)}</dd><dt>Max loss</dt><dd>${inr(p.max_loss_inr)}</dd><dt>MTM</dt><dd class="${cls(p.unrealized_pnl)}">${sinr(p.unrealized_pnl)}</dd></dl>`;
+  }
+
+  // weekly spread
+  const wk = s.weekly || {}, wp = wk.position;
+  pill($("wkMode"), (wk.mode || "—") + (wk.paused ? " · paused" : ""), wk.mode === "WEEKLY_SPREAD" ? "blue" : "");
+  $("wkNote").textContent = wk.note || "";
+  if (!wp) $("wkBox").innerHTML = `<div class="empty">Koi spread nahi · next entry Wednesday 14:30 · budget ${inr(wk.budget)}</div>`;
+  else {
+    const stopTxt = wp.stop_frac >= 0.3 ? "profit locked" : wp.stop_frac >= 0 ? "break-even" : wp.stop_frac > -0.6 ? "loss halved" : "initial stop";
+    $("wkBox").innerHTML = `<div style="font-weight:700;margin-bottom:8px">${esc(wp.label)} × ${wp.qty} <span class="faint">(${esc(wp.mode)})</span></div>
+      <dl class="kv"><dt>Credit</dt><dd>${n(wp.credit)} pts · ${inr(wp.credit * wp.qty)}</dd><dt>Entry</dt><dd>${esc(wp.entry_time)}</dd>
+      <dt>Best / stop (of credit)</dt><dd>${Math.round(wp.peak_frac * 100)}% / ${Math.round(wp.stop_frac * 100)}% · ${stopTxt}</dd>
+      <dt>Initial stop</dt><dd>${inr(wp.stop_inr)}</dd><dt>Expiry</dt><dd>${esc(wp.expiry)}</dd>
+      <dt>MTM</dt><dd class="${cls(wp.pnl)}">${sinr(wp.pnl)}</dd></dl>`;
+  }
+
+  // OI flow
+  const oi = s.oi_flow || {};
+  pill($("oiBias"), oi.bias || "—", oi.bias === "BULLISH" ? "green" : oi.bias === "BEARISH" ? "red" : "");
+  const tot = (oi.bull_flow || 0) + (oi.bear_flow || 0) || 1;
+  $("oiBull").textContent = n(oi.bull_flow, 0); $("oiBear").textContent = n(oi.bear_flow, 0);
+  $("oiBullBar").style.width = (100 * (oi.bull_flow || 0) / tot) + "%"; $("oiBearBar").style.width = (100 * (oi.bear_flow || 0) / tot) + "%";
+  $("oiWalls").textContent = oi.call_wall ? `${n(oi.call_wall, 0)} / ${n(oi.put_wall, 0)}` : "—";
+  $("oiPcr").textContent = n(oi.pcr); $("oiTime").textContent = oi.time || "—";
+
+  // stocks
+  const sk = s.stocks || {};
+  $("sNet").innerHTML = `<span class="${cls(sk.daily_net)}">${sinr(sk.daily_net)}</span>`;
+  $("sMeta").textContent = `${sk.trades_today ?? 0} trades aaj`;
+  $("sMtm").innerHTML = `<span class="${cls(sk.unrealized)}">${sinr(sk.unrealized)}</span>`;
+  $("sFree").textContent = `Free margin bucket ${inr(sk.capital_free)}`;
+  $("sScan").textContent = sk.scan_log || "—";
+  $("sWatch").innerHTML = (sk.watchlist || []).map(w => `<tr><td><b>${esc(w.name)}</b></td><td class="${w.side === "LONG" ? "up" : "down"}">${w.side}</td>
+    <td class="num ${cls(w.pct)}">${n(w.pct)}%</td><td class="num">${n(w.rvol, 1)}</td><td class="num">${n(w.ltp)}</td><td class="num">${n(w.vwap)}</td>
+    <td class="num">${n(w.orb_high)} / ${n(w.orb_low)}</td><td class="num">${n(w.pdh)} / ${n(w.pdl)}</td><td>${esc(w.status)}</td><td class="muted" style="font-size:12px">${esc(w.note)}</td></tr>`).join("")
+    || '<tr><td colspan="10" class="empty">Scan 09:31 par hoga</td></tr>';
+  $("sPos").innerHTML = (sk.positions || []).map(p => `<tr><td><b>${esc(p.name)}</b></td><td>${p.side}</td><td class="num">${p.qty}</td><td class="num">${n(p.entry)}</td>
+    <td class="num">${n(p.ltp)}</td><td class="num">${n(p.sl)}</td><td class="num ${cls(p.unrealized_pnl)}">${sinr(p.unrealized_pnl)}</td><td>${p.partial_done ? "50% booked · trailing" : "initial SL"}</td></tr>`).join("")
+    || '<tr><td colspan="8" class="empty">Koi position nahi</td></tr>';
+
+  // risk
+  const meter = (label, used, cap, invert) => { const u = Math.max(invert ? used : -used, 0); const pct = Math.min(100, 100 * u / cap);
+    return `<div class="meter"><div class="row"><span>${label}</span><span class="mono">${inr(u)} / ${inr(cap)}</span></div>
+    <div class="bar"><i style="width:${pct}%;background:${pct > 70 ? "var(--red)" : pct > 35 ? "var(--amber)" : "var(--green)"}"></i></div></div>`; };
+  $("rMeters").innerHTML = meter("Options loss", r.options_net, r.options_cap) + meter("Stocks loss", r.stocks_net, r.stocks_cap) +
+    meter("Bot total loss", r.bot_net, r.bot_cap) + meter("Weekly spread loss (own budget)", r.selling_net, r.selling_budget) +
+    meter("Charges used (budget)", r.charges_today, r.charge_budget, true) +
+    meter("Month loss", r.month_net, r.month_cap) + (r.global_halt ? '<div class="down">Global kill-switch ON — aaj koi naya trade nahi.</div>' : "");
+  $("aMode").textContent = s.trading_mode; $("aCash").textContent = inr(s.real_cash); $("aColl").textContent = inr(s.real_collateral);
+  $("aHold").textContent = inr(s.real_holdings_val); const cb = s.capital_buckets || {};
+  $("aBuy").textContent = inr(cb.options_buy_cash); $("aStk").textContent = inr(cb.stocks_mis);
+  $("aMonth").innerHTML = `<span class="${cls(r.month_net)}">${sinr(r.month_net)}</span>`;
+  $("rTrades").innerHTML = (s.trades_today || []).slice().reverse().map(t => `<tr><td class="mono">${esc(t.exit_time)}</td><td>${t.engine}</td><td><b>${esc(t.symbol)}</b></td>
+    <td>${esc(t.type)}</td><td class="num">${t.qty ?? ""}</td><td class="num">${n(t.entry_p)}</td><td class="num">${n(t.exit_p)}</td>
+    <td class="num ${cls(t.net_pnl)}">${sinr(t.net_pnl)}</td><td class="muted" style="font-size:12px">${esc(String(t.reason || "").split(" | ")[0])}</td></tr>`).join("")
+    || '<tr><td colspan="9" class="empty">Aaj koi trade nahi</td></tr>';
+
+  // controls
+  $("btnPause").textContent = s.is_paused ? "Resume" : "Pause";
+  $("selMode").value = s.strategy_mode || "HYBRID"; $("cSell").textContent = e.sell_mode || "—";
+  $("cfg").innerHTML = `<dt>Buy risk / trade</dt><dd>₹600</dd><dt>Trend-day filter</dt><dd>${need}% VWAP side</dd>
+    <dt>Exits (ladder)</dt><dd>+0.5R→−0.5R · +1R→BE · +2R→+1R · +4R→+3.5R · trail 0.5R</dd><dt>Entry window</dt><dd>${esc(e.entry_window)}</dd>
+    <dt>Selling</dt><dd>${esc(e.sell_mode)} (Wed 14:30, 200 wing, paper)</dd><dt>Stocks entries</dt><dd>till 11:00, trend filter 75%</dd>`;
+  if (lastForecast) renderForecast(lastForecast);      // keeps the ladder's spot marker live
+}
+
+async function poll(){
+  try { renderStatus(await (await fetch("/api/status")).json()); }
+  catch (e) { pill($("pBot"), "Bot se connection nahi", "red"); }
+}
+async function pollForecast(){
+  try { lastForecast = await (await fetch("/api/forecast")).json(); renderForecast(lastForecast); } catch (e) {}
+}
+async function act(body){
+  const r = await fetch("/api/action", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json(); toast(j.message || (j.status === "SUCCESS" ? "Done" : JSON.stringify(j))); poll(); return j;
+}
+$("btnPause").onclick = () => act({action: "toggle_pause"});
+$("btnReset").onclick = () => act({action: "reset_kill_switch"});
+$("btnSquare").onclick = () => { if (confirm("Sab positions abhi band karke bot pause karein?")) act({action: "emergency_square_off"}); };
+$("btnMode").onclick = () => act({action: "set_mode", mode: $("selMode").value});
+$("btnPaper").onclick = () => act({action: "toggle_environment", mode: "PAPER_TRADING"});
+$("btnLive").onclick = () => act({action: "toggle_environment", mode: "LIVE_TRADING", confirm: $("liveConfirm").value.trim()});
+$("btnForecast").onclick = async () => { await act({action: "regenerate_forecast"}); setTimeout(pollForecast, 8000); };
+
+poll(); pollForecast();
+setInterval(poll, 2000);
+setInterval(() => { if (!lastForecast || lastForecast.status !== "READY") pollForecast(); }, 5000);   // until ready
+setInterval(pollForecast, 30000);
+</script>
+</body>
+</html>

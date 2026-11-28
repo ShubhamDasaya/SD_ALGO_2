@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "trading-bot",
+      "runtimeExecutable": "c:\\shubham\\Python311\\python.exe",
+      "runtimeArgs": ["main.py"],
+      "env": {"DASHBOARD_PORT": "5050"},
+      "port": 5050,
+      "autoPort": false
+    }
+  ]
+}

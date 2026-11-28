@@ -32,3 +32,15 @@ logs/
 Thumbs.db
 .vscode/
 .idea/
+
+
+# Trade journals (personal P&L data)
+trade_journal.csv
+paper_trading_journal.csv
+replay_results.csv
+data/replay_cache_*.pkl
+data/*.pkl
+scrip_master_cache.json
+data/forecasts/
+data/oi_history/
+data/positions/
