@@ -10,7 +10,8 @@ From equity (percentages in config.py), each value then capped by YOUR absolute 
     daily loss caps        = min(DAILY_LOSS_PCT x equity,       ABS_MAX_DAILY_LOSS)
     monthly loss cap       = min(MONTHLY_LOSS_PCT x equity,     ABS_MAX_MONTHLY_LOSS)
     option-buy cash bucket = cash      (premium can only be paid in cash)
-    stock margin bucket    = STOCK_MARGIN_SHARE x pledge margin
+    stock margin bucket    = cash + pledge margin when OPTIONS_ENABLED is False (stock-only),
+                             else STOCK_MARGIN_SHARE x pledge margin
     option-sell bucket     = rest of the pledge margin
 So limits SHRINK automatically after losses (protection) and grow with capital only
 up to the absolute caps you set. Lots for option buying are chosen per trade by the
@@ -53,16 +54,19 @@ class CapitalManager:
             return self.snapshot
         cash, pledge = max(funds["cash"], 0.0), max(funds["pledge"], 0.0)
         equity = cash + pledge
-        if equity < Config.MIN_EQUITY_TO_TRADE:
+        stock_only = not getattr(Config, "OPTIONS_ENABLED", True)
+        min_equity = getattr(Config, "STOCK_ONLY_MIN_EQUITY", 10000.0) if stock_only else Config.MIN_EQUITY_TO_TRADE
+        if equity < min_equity:
             if self.ledger:
                 self.ledger.global_halt = True
-            logger.critical(f"🚨 Capital ₹{equity:,.0f} < minimum ₹{Config.MIN_EQUITY_TO_TRADE:,.0f} - trading halted")
+            logger.critical(f"🚨 Capital ₹{equity:,.0f} < minimum ₹{min_equity:,.0f} - trading halted")
 
         def pct(p, cap):
             return round(min(p / 100.0 * equity, cap), 0)
 
         Config.BUY_RISK_PER_TRADE_INR = pct(Config.RISK_PER_TRADE_PCT, Config.ABS_MAX_RISK_PER_TRADE)
-        Config.STOCK_RISK_PER_TRADE_INR = pct(Config.STOCK_RISK_PER_TRADE_PCT, Config.ABS_MAX_RISK_PER_TRADE / 2)
+        stock_cap = getattr(Config, "STOCK_ABS_MAX_RISK_PER_TRADE", 300.0)
+        Config.STOCK_RISK_PER_TRADE_INR = pct(Config.STOCK_RISK_PER_TRADE_PCT, stock_cap)
         Config.MAX_DAILY_LOSS_TOTAL_INR = pct(Config.DAILY_LOSS_PCT, Config.ABS_MAX_DAILY_LOSS)
         Config.MAX_DAILY_LOSS_INR = Config.MAX_DAILY_LOSS_TOTAL_INR
         Config.STOCK_MAX_DAILY_LOSS_INR = pct(Config.STOCK_DAILY_LOSS_PCT, Config.ABS_MAX_DAILY_LOSS)
@@ -73,6 +77,15 @@ class CapitalManager:
         Config.CAPITAL_STOCKS_MIS = round(pledge * Config.STOCK_MARGIN_SHARE, 0)
         Config.CAPITAL_OPTIONS_SELL = round(pledge - Config.CAPITAL_STOCKS_MIS, 0)
         Config.TOTAL_PORTFOLIO_CAPITAL = round(equity, 0)
+        if stock_only:                      # everything belongs to the stock engine
+            Config.STOCK_RISK_PER_TRADE_INR = round(min(equity * Config.STOCK_RISK_PER_TRADE_PCT / 100.0,
+                                                        Config.STOCK_ABS_MAX_RISK_PER_TRADE), 2)
+            day_cap = round(min(Config.STOCK_ONLY_FULL_LOSSES * (Config.STOCK_RISK_PER_TRADE_INR
+                                                                 + Config.STOCK_MAX_CHARGES_PER_TRADE),
+                                Config.STOCK_ONLY_ABS_MAX_DAILY_LOSS), 0)
+            Config.STOCK_MAX_DAILY_LOSS_INR = Config.MAX_DAILY_LOSS_TOTAL_INR = day_cap
+            Config.CAPITAL_STOCKS_MIS = round(equity, 0)
+            Config.CAPITAL_OPTIONS_BUY = Config.CAPITAL_OPTIONS_SELL = 0.0
         self.snapshot = {
             "mode": mode, "source": funds["source"], "equity": round(equity), "cash": round(cash), "pledge": round(pledge),
             "risk_per_trade": Config.BUY_RISK_PER_TRADE_INR, "stock_risk_per_trade": Config.STOCK_RISK_PER_TRADE_INR,

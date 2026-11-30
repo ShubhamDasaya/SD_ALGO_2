@@ -55,6 +55,7 @@ class Config:
     # HARD LOCK: real-money trading is impossible unless this is True (dashboard / config.env can't override).
     # 2-year live simulation (backtest/live_sim.py): no strategy here is profitable after costs yet -> keep False.
     LIVE_TRADING_ENABLED = False
+    OPTIONS_ENABLED = True
     ALLOW_SIMULATED_PAPER = False      # never trade (even paper) on the random fallback feed
 
     # =========================================================================
@@ -86,8 +87,13 @@ class Config:
     STOCK_DAILY_LOSS_PCT = 1.2
     MONTHLY_LOSS_PCT = 10.0
     ABS_MAX_RISK_PER_TRADE = 600.0     # ... but never above YOUR absolute limits (raise them yourself)
+    STOCK_ABS_MAX_RISK_PER_TRADE = 300.0
     ABS_MAX_DAILY_LOSS = 700.0
     ABS_MAX_MONTHLY_LOSS = 5000.0
+    STOCK_ONLY_MIN_EQUITY = 10000.0
+    STOCK_ONLY_FULL_LOSSES = 2
+    STOCK_ONLY_ABS_MAX_DAILY_LOSS = 700.0
+    STOCK_MAX_CHARGES_PER_TRADE = 35.0
     SELL_WEEKLY_RISK_PCT = 3.5         # weekly spread stop budget = 3.5% of equity ...
     ABS_MAX_SELL_WEEKLY_LOSS = 2300.0  # ... capped at the ₹2.3k you chose
     STOCK_MARGIN_SHARE = 0.3           # share of pledge margin for stock MIS (rest = option selling)
