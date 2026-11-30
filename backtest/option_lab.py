@@ -56,6 +56,12 @@ class P:                                    # strategy parameters
     cash: float = 15000.0
     use_vwap: bool = True
     strike_offset: int = 0                  # 0 = ATM, 1 = one strike OTM
+    tf: int = 5                             # signal candle minutes (1 / 3 / 5)
+    confirm: int = 0                        # extra consecutive closes beyond the ORB edge before entry
+    entry_start: time = time(10, 0)
+    skip_expiry: bool = False               # no option buying on expiry day
+    sl_mode: str = "struct"                 # "struct" (ORB/VWAP - buffer) | "candle" (low/high of the breakout candles)
+    min_r: float = 4.0                      # smallest premium stop (pts)
     vwap_trend: float = 0.0                 # min share of 1m closes on trade side of VWAP (0 = off)
     lock_r: float = 1.6                     # ratchet: SL locks this many R once +2R is reached
     ladder: tuple = ((1.0, -0.5), (2.0, 1.0), (4.0, 3.5))   # profit ladder: at +trigger R, SL -> lock R
@@ -78,6 +84,10 @@ class Trade:
     gross: float = 0.0
     charges: float = 0.0
     reason: str = ""
+    spot_entry: float = 0.0       # for charts / diagnostics
+    spot_sl: float = 0.0
+    spot_exit: float = 0.0
+    strike: int = 0
 
     @property
     def net(self):
@@ -92,12 +102,14 @@ class DayCtx:
         self.vwap = {}
         pv = vv = 0.0
         if not fut and bees:                    # NIFTYBEES volume -> VWAP, scaled onto index
+            rs = rn = 0.0
             for b in bars:
                 e = bees.get(b["timestamp"])
                 if e and e["volume"] > 0 and e["close"] > 0:
                     pv += (e["high"] + e["low"] + e["close"]) / 3 * e["volume"]
                     vv += e["volume"]
-                    self.vwap[b["timestamp"]] = pv / vv * (b["close"] / e["close"])
+                    rs += b["close"] / e["close"]; rn += 1     # running-mean ratio (per-minute ratio was noisy)
+                    self.vwap[b["timestamp"]] = pv / vv * (rs / rn)
         for b in bars:
             f = fut.get(b["timestamp"])
             if f and f["volume"] > 0:
@@ -126,7 +138,13 @@ class DayCtx:
 class Sim:
     def __init__(self, data, pricer: Pricer, index="NIFTY"):
         self.d, self.pr, self.index = data, pricer, index
-        self.vix = {b["timestamp"]: b["close"] for b in data["vix_1m"]}
+        raw_vix = {b["timestamp"]: b["close"] for b in data["vix_1m"]}
+        self.vix, last = {}, None                       # forward-filled: a missing minute keeps the last VIX
+        for b in data[("nifty_1m" if index == "NIFTY" else "sensex_1m")]:
+            last = raw_vix.get(b["timestamp"], last)
+            if last is not None:
+                self.vix[b["timestamp"]] = last
+                self.vix[b["timestamp"] + timedelta(minutes=1)] = raw_vix.get(b["timestamp"] + timedelta(minutes=1), last)
         self.fut = {b["timestamp"]: b for b in data["fut_1m"]}
         self.bees = {b["timestamp"]: b for b in data.get("bees_1m", [])}
         key = "nifty_1m" if index == "NIFTY" else "sensex_1m"
@@ -141,6 +159,8 @@ class Sim:
 
     def expiry_for(self, day):
         wd = 1 if self.index == "NIFTY" else 3            # NIFTY Tue (NSE), SENSEX Thu (BSE)
+        if self.index == "NIFTY" and day < date(2025, 9, 1):
+            wd = 3                                         # NIFTY weekly expiry was Thursday until Aug-2025
         d = day + timedelta(days=(wd - day.weekday()) % 7)
         while d <= self.days[-1] and d not in self.trading_days and d >= day:
             d -= timedelta(days=1)                         # holiday -> previous trading day
@@ -190,6 +210,7 @@ class Sim:
         used_dir = set()
         est_buy_charges = 60.0
         sold_today = False
+        cons = {"CE": 0, "PE": 0}
         side_up = side_n = 0
         vw_cross_t = []
         last_side = None
@@ -246,6 +267,7 @@ class Sim:
                     if reason:
                         tr = pos["trade"]
                         tr.exit_t, tr.exit, tr.reason = ts, pr, reason
+                        tr.spot_exit = spot
                         tr.gross = (pr - pos["entry"]) * p.lot
                         tr.charges = OrderManager.calculate_charges([{"buy": pos["entry"], "sell": pr}], p.lot)["total_taxes"]
                         trades.append(tr)
@@ -283,12 +305,12 @@ class Sim:
                         pos = None
 
             # ---------------- 5m bars
-            k5 = b["timestamp"].replace(minute=b["timestamp"].minute // 5 * 5)
+            k5 = b["timestamp"].replace(minute=b["timestamp"].minute // p.tf * p.tf)
             if cur5 is None or cur5["timestamp"] != k5:
                 cur5 = dict(b, timestamp=k5)
             else:
                 cur5["high"], cur5["low"], cur5["close"] = max(cur5["high"], b["high"]), min(cur5["low"], b["low"]), b["close"]
-            if b["timestamp"].minute % 5 != 4:
+            if b["timestamp"].minute % p.tf != p.tf - 1:
                 continue
             bar = dict(cur5)
             b5.append(bar)
@@ -298,7 +320,11 @@ class Sim:
                 if len(done) == 3:
                     pos["spot_sl"] = max(pos["spot_sl"], min(x["low"] for x in done)) if pos["opt"] == "CE" \
                         else min(pos["spot_sl"], max(x["high"] for x in done))
-            if pos or t < orb_end or t > p.entry_end:
+            for opt_ in ("CE", "PE"):                    # consecutive closes beyond the ORB edge
+                e_ = oh if opt_ == "CE" else ol
+                ok_ = bar["close"] > e_ + 2 if opt_ == "CE" else bar["close"] < e_ - 2
+                cons[opt_] = cons[opt_] + 1 if ok_ else 0
+            if pos or t < max(orb_end, p.entry_start) or t > p.entry_end:
                 continue
             if day_net <= -p.day_loss_cap or losses >= p.max_losses or charges_used + est_buy_charges > p.charge_budget:
                 continue
@@ -307,7 +333,7 @@ class Sim:
             pos_in = (bar["close"] - bar["low"]) / rng if rng > 0 else 0.5
 
             # ================= BUY =================
-            if span <= max(160, p.span_idm_mult * idm):
+            if span <= max(160, p.span_idm_mult * idm) and not (p.skip_expiry and day == c.expiry):
                 for opt in ("CE", "PE"):
                     if opt in used_dir:
                         continue
@@ -319,8 +345,9 @@ class Sim:
                         broke[opt] = True
                     signal = False
                     if p.entry == "breakout":
-                        signal = beyond and vw_ok and (pos_in >= 0.65 if up else pos_in <= 0.35) and \
-                                 abs(bar["close"] - edge) <= max(30, 0.5 * span)
+                        signal = (beyond and vw_ok and (pos_in >= 0.65 if up else pos_in <= 0.35)
+                                  and abs(bar["close"] - edge) <= max(30, 0.5 * span) * (1 + p.confirm)
+                                  and cons[opt] >= p.confirm + 1)
                     else:   # retest: after break, a bar dips back to edge/VWAP and closes strong
                         lvl = max(edge, vw or edge) if up else min(edge, vw or edge)
                         touched = bar["low"] <= lvl + 8 if up else bar["high"] >= lvl - 8
@@ -356,8 +383,11 @@ class Sim:
                     spot_sl = (max(edge, vw or edge) - 10) if up else (min(edge, vw or edge) + 10)
                     if p.entry == "retest":
                         spot_sl = (min(bar["low"], edge) - 8) if up else (max(bar["high"], edge) + 8)
-                    R = max(min(p.risk_inr / p.lot, 0.5 * abs(spot - spot_sl) + 2), 4.0)
-                    tr = Trade(day, "BUY", opt, ts, entry=pr)
+                    if p.sl_mode == "candle":
+                        recent = b5[-(p.confirm + 1):]
+                        spot_sl = (min(x["low"] for x in recent) - 2) if up else (max(x["high"] for x in recent) + 2)
+                    R = max(min(p.risk_inr / p.lot, 0.5 * abs(spot - spot_sl) + 2), p.min_r)
+                    tr = Trade(day, "BUY", opt, ts, entry=pr, spot_entry=spot, spot_sl=spot_sl, strike=strike)
                     pos = {"kind": "BUY", "opt": opt, "strike": strike, "entry": pr, "R": R, "sl": pr - R,
                            "peak": pr, "spot_sl": spot_sl, "trade": tr}
                     used_dir.add(opt)

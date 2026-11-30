@@ -622,6 +622,9 @@ class OrderManager:
         if self.active_position is not None:
             logger.warning("Mode switch refused: close the open position first.")
             return self.mode
+        if target_mode == "LIVE_TRADING" and not Config.LIVE_TRADING_ENABLED:
+            logger.warning("LIVE refused: Config.LIVE_TRADING_ENABLED is False (hard lock in config.py).")
+            return self.mode
         if target_mode in ("PAPER_TRADING", "LIVE_TRADING"):
             self.mode = target_mode
         else:

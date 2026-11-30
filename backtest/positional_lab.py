@@ -43,16 +43,20 @@ class SP:
     tgt: float = 0.6
     sl: float = 1.5
     lot: int = 65
-    ladder: tuple = ()          # ((profit_frac_of_credit, lock_frac_of_credit), ...) e.g. ((0.3, -0.5), (0.45, 0.0))
+    ladder: tuple = ()
+    entry_dte: int = 0          # >0: enter when the next expiry is this many days away (overrides entry_wd)          # ((profit_frac_of_credit, lock_frac_of_credit), ...) e.g. ((0.3, -0.5), (0.45, 0.0))
 
 
 def run(sim: Sim, p: SP, closes_by_day):
     days = sim.days
     trades = []
     for i, day in enumerate(days):
-        if day.weekday() != p.entry_wd:
+        exp = sim.expiry_for(day + timedelta(days=1)) if p.entry_dte else sim.expiry_for(day)
+        if p.entry_dte:
+            if (exp - day).days != p.entry_dte:
+                continue
+        elif day.weekday() != p.entry_wd:
             continue
-        exp = sim.expiry_for(day)
         if exp <= day:
             continue
         bars = [b for d in days[i:] if d <= exp for b in sim.bars_by_day[d]]

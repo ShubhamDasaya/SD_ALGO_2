@@ -5,7 +5,8 @@ ENGINE 2 - WEEKLY TREND CREDIT SPREAD  (positional, held overnight to expiry)
 Backtest (backtest/positional_lab.py, 3 months): Wednesday entry, 200-pt wing,
 profit ladder, stop 0.7x credit -> +₹12,399, 93% win, worst trade -₹1,855.
 
-ENTRY  (Wednesday 14:30-15:00, one spread at a time)
+ENTRY  (14:30-15:00 on the day the next expiry is SELL_WEEKLY_ENTRY_DTE=6 days away -
+        Wednesday for today's Tuesday expiry; follows any expiry-day change; one spread at a time)
     NIFTY above its 20-day average -> BULL PUT spread, below -> BEAR CALL spread
     short strike = spot ∓ 0.8 x expected move to next expiry (EM = spot x VIX x sqrt(T)),
     wing 200 pts further out (ALWAYS bought first), credit >= SELL_WEEKLY_MIN_CREDIT
@@ -35,8 +36,10 @@ from config import Config
 from execution.order_manager import OrderManager
 
 logger = logging.getLogger("WeeklySpread")
-STATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "positions",
-                          "weekly_spread.json")
+DEFAULT_STATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "positions",
+                                  "weekly_spread.json")
+STATE_FILE = DEFAULT_STATE_FILE
+USE_MONGODB = getattr(Config, "USE_MONGODB", True)
 ENGINE = "SELLING"
 
 
@@ -54,6 +57,22 @@ class WeeklySpreadEngine:
 
     # ------------------------------------------------------------------ persistence
     def _save(self):
+        # 1. Primary: Save to MongoDB
+        if USE_MONGODB and (STATE_FILE == DEFAULT_STATE_FILE):
+            try:
+                from database import get_db
+                db = get_db()
+                if self.position:
+                    db.save_active_position("weekly_spread", {
+                        "position": self.position,
+                        "entered_on": str(self._entered_on or ""),
+                    })
+                else:
+                    db.clear_active_position("weekly_spread")
+            except Exception as ex:
+                logger.warning(f"Could not save weekly spread to MongoDB: {ex}")
+
+        # 2. Local JSON mirror / offline fallback
         try:
             os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
             tmp = STATE_FILE + ".tmp"
@@ -64,6 +83,25 @@ class WeeklySpreadEngine:
             logger.error(f"Could not save weekly spread state: {e}")
 
     def _load(self):
+        # 1. Primary: Load from MongoDB
+        if USE_MONGODB and (STATE_FILE == DEFAULT_STATE_FILE):
+            try:
+                from database import get_db
+                db = get_db()
+                if db.is_connected():
+                    data = db.load_active_position("weekly_spread")
+                    if data:
+                        self.position = data.get("position")
+                        if data.get("entered_on"):
+                            self._entered_on = date.fromisoformat(data["entered_on"])
+                        if self.position:
+                            self.ledger.register_open("WEEKLY", ENGINE, self.position["stop_inr"] + self.position["est_charges"])
+                            logger.info(f"♻️ Restored open weekly spread from MongoDB: {self.position['label']} (mode {self.position['mode']})")
+                            return
+            except Exception as ex:
+                logger.warning(f"Could not load weekly spread from MongoDB: {ex}")
+
+        # 2. Local JSON fallback
         if not os.path.exists(STATE_FILE):
             return
         try:
@@ -103,8 +141,10 @@ class WeeklySpreadEngine:
     def _entry_due(self, now: datetime) -> bool:
         start = Config.SELL_WEEKLY_ENTRY_TIME
         end = (datetime.combine(now.date(), start) + timedelta(minutes=30)).time()
-        return (now.weekday() == Config.SELL_WEEKLY_ENTRY_WEEKDAY and start <= now.time() <= end
-                and self._entered_on != now.date())
+        if not (start <= now.time() <= end) or self._entered_on == now.date() or not self.inst:
+            return False
+        expiry = self.inst.nearest_expiry(now.date() + timedelta(days=1))
+        return bool(expiry) and (expiry - now.date()).days == Config.SELL_WEEKLY_ENTRY_DTE
 
     def try_enter(self, spot: float, vix: Optional[float], now: datetime) -> bool:
         with self._lock:

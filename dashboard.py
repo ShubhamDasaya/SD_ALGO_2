@@ -111,6 +111,14 @@ def build_status() -> dict:
     st["alerts"] = list(getattr(bot, "alerts", []))
     cap = getattr(bot, "capital", None)
     st["capital"] = cap.snapshot if cap else {}
+    if getattr(Config, "USE_MONGODB", True):
+        try:
+            from database import get_db
+            st["mongodb"] = {"enabled": True, "connected": get_db().is_connected(), "database": Config.MONGODB_DB_NAME}
+        except Exception:
+            st["mongodb"] = {"enabled": True, "connected": False, "database": Config.MONGODB_DB_NAME}
+    else:
+        st["mongodb"] = {"enabled": False, "connected": False}
     return st
 
 
@@ -188,6 +196,9 @@ class Handler(BaseHTTPRequestHandler):
             if target == "LIVE_TRADING" and data.get("confirm") != "LIVE":
                 return self._json({"status": "ERROR", "message": "Type LIVE to confirm real-money trading."}, 400)
             res["mode"] = om.toggle_trading_mode(target)
+            if target == "LIVE_TRADING" and res["mode"] != "LIVE_TRADING":
+                return self._json({"status": "ERROR", "message": "LIVE is locked: set LIVE_TRADING_ENABLED = True in "
+                                   "config.py only after a profitable paper record."}, 400)
         elif action == "regenerate_forecast":
             fc = getattr(bot, "forecast", None)
             if fc:

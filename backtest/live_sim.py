@@ -26,7 +26,6 @@ INVARIANTS checked every minute (each violation = a bug):
 """
 import argparse
 import glob
-import math
 import os
 import pickle
 import random
@@ -227,10 +226,16 @@ class LiveSim:
             if os.path.exists(f):
                 os.remove(f)
         self.violations = defaultdict(list)
+        self._viol_seen = set()
         self.halts = []
         self.cum_net = 0.0
+        self.fixed_capital = False          # True: cash topped up to ₹15k every morning (strategy view)
 
     def viol(self, kind, msg):
+        key = (kind, SIM["now"].date(), msg.split(" (")[0][:40])
+        if key in self._viol_seen:                 # one entry per kind / day / subject
+            return
+        self._viol_seen.add(key)
         if len(self.violations[kind]) < 25:
             self.violations[kind].append(f"{SIM['now']:%Y-%m-%d %H:%M} {msg}")
         else:
@@ -242,7 +247,7 @@ class LiveSim:
         rl._LEDGER = None
         self.led = rl.get_ledger()
         self.led.set_mode("LIVE_TRADING")
-        self.broker.cash = 15000.0 + self.cum_net
+        self.broker.cash = 15000.0 if self.fixed_capital else max(15000.0 + self.cum_net, 0.0)
         self.cap = CapitalManager(self.conn, self.led)
         self.cap.apply("LIVE_TRADING")
         self.om = OrderManager(broker="ANGEL_ONE", mode="LIVE_TRADING", connector=self.conn, instruments=self.inst)
@@ -267,7 +272,7 @@ class LiveSim:
     def run_day(self, day):
         self.restart(day)
         last_sl, last_wstop = None, None
-        pv = vv = 0.0
+        pv = vv = rs = rn = 0.0
         trades_before = len(self.om.trades_history)
         for b in self.by_day[day]:
             ts = b["timestamp"]
@@ -281,7 +286,8 @@ class LiveSim:
             e = self.bees.get(ts)
             if e and e["volume"] > 0 and e["close"] > 0:
                 pv += (e["high"] + e["low"] + e["close"]) / 3 * e["volume"]; vv += e["volume"]
-                self.eng.set_vwap(pv / vv * (b["close"] / e["close"]))
+                rs += b["close"] / e["close"]; rn += 1
+                self.eng.set_vwap(pv / vv * (rs / rn))
             self.eng.set_vix(self.broker.vix)
             # ---- exactly what main.on_1m_candle does
             if self.om.active_position is not None:
@@ -451,8 +457,12 @@ def main():
     ap.add_argument("--days", type=int, default=0, help="last N sessions only (0 = all)")
     ap.add_argument("--chaos", type=float, default=0.01, help="per-order reject prob (slow fill = 2x, quote outage = /2)")
     ap.add_argument("--stocks", action="store_true", help="also run the stock engine on days with 1-min stock data")
+    ap.add_argument("--fixed-capital", action="store_true", help="top cash up to ₹15k every morning (strategy view)")
+    ap.add_argument("--no-weekly", action="store_true")
+    ap.add_argument("--no-options", action="store_true")
     a = ap.parse_args()
     Config.SELL_WEEKLY_ALLOW_LIVE = True          # simulate the LIVE path of every engine (simulation only)
+    Config.LIVE_TRADING_ENABLED = True
     import logging
     logging.disable(logging.CRITICAL)
     path = max(glob.glob("data/bt_long_*.pkl"), key=os.path.getsize)
@@ -463,6 +473,11 @@ def main():
         cache = max(glob.glob("data/replay_cache_1m_*.pkl"), key=os.path.getsize)
         stocks = StockProvider(cache, InstrumentMaster())
     sim = LiveSim(data, chaos=a.chaos, stock_data=stocks)
+    sim.fixed_capital = a.fixed_capital
+    if a.no_weekly:
+        Config.SELL_MODE = "OFF"
+    if a.no_options:
+        Config.DEFAULT_STRATEGY_MODE = "SELL_ONLY"
     days = sim.days[-a.days:] if a.days else sim.days
     print(f"Simulating {len(days)} sessions ({days[0]} .. {days[-1]}), chaos={a.chaos}")
     monthly = sim.run(days)

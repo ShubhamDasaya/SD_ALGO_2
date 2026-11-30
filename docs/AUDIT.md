@@ -272,3 +272,61 @@ Niyam: filter tabhi jab **teeno time-periods me alag-alag** P&L badhaye aur ≥6
 **Live engine ka 3-mahine replay (model prices):** 14 trades, **+₹12,714**, 13 jeete, worst −₹1,401 (lab +₹12,893 — port sahi).
 Do galtiyan pakdi gayin: (1) lab har 5 min check karta tha → 09:15 gap spikes miss → ab har minute; (2) replay harness
 VIX missing hone pe 15 maan leta tha → nakli stop; ab last known VIX. Sample sirf 14 trades — paper me parkhna hai.
+
+## 14. 2-saal LIVE simulation (`python -m backtest.live_sim`) — sabse zaroori nateeja
+Asli code (engine, order manager, weekly spread, stocks, ledger, capital, reconciliation) LIVE mode me, nakli Angel
+broker (quotes, fills, positions, 1% chaos: reject / slow fill / quote outage), virtual clock, **har subah restart**,
+499 sessions (25-Nov-2024 → 27-Nov-2026), har minute invariant checks.
+
+**Safety: 2 saal me ek bhi naked short, broker-bot mismatch, ulta khiska stop ya 14:45 ke baad khuli intraday
+position nahi.** Code ka safety dhaancha mazboot hai.
+
+**Pakde gaye bugs / khatre (sab fix ya lock):**
+| # | Kya mila | Fix |
+|---|---|---|
+| 1 | Stocks subah risk-room bhar dete the → options (zyada mazboot) ke 8 me se 6 trade block | Stocks ab options ke liye 1 trade ka risk reserve chhodte hain |
+| 2 | Weekly spread "Wednesday" fixed tha — Aug-2025 tak expiry Thursday thi → 1-din wala alag trade | Entry ab "expiry se 6 din pehle" (`SELL_WEEKLY_ENTRY_DTE`) |
+| 3 | Lagatar loss cash khatam kar dete hain (pledge loss nahi bharta) → buying apne aap band | Asli duniya ka khatra — cash top-up / drawdown pe ruk ke review |
+| 4 | Overnight gap stop ko langh jaata hai: ek weekly trade −₹5,430 (stop ₹2,275) | Tail risk, wing chhota karna hi ilaaj; isliye selling LIVE band |
+| 5 | Simulator/lab me: 5-min check, VIX default, Thursday expiry | Sab theek |
+
+**Strategy (fixed ₹15k cash, charges ke baad):**
+| | 2 saal | Quarters + |
+|---|---|---|
+| Option buying (chuni hui) | **−₹36,170** (lab) / −₹20,733 (live sim, 214 trades, 21% win) | 2/9 |
+| Option buying — 72 variants | **71 negative**, median −₹39,569 | — |
+| Weekly TREND spread (chuna hua) | **−₹4,938** (100 trades) | 4/9 |
+| Weekly selling, aaj ke calendar wale 72 variants | 5 positive; best: condor 1.0×EM, 200 wing, SL 0.7× → +₹6,925, worst trade −₹5,035 | 6/9 |
+
+Pichhle 3 mahine (Aug-Nov 2026) ke achhe numbers **overfitting** the — usi period pe parameters chune gaye the.
+
+**Faisla:** `LIVE_TRADING_ENABLED = False` (hard lock). Bot paper me chalta rahega taaki **asli** premiums / OI
+data jama ho (model ka error 7-25% hai). Naya strategy research walk-forward tarike se hoga: ek period pe chuno,
+agle anjaan period pe parkho; sirf wahi LIVE jaaye jo dono me tike.
+
+## 15. Chart pe aankh se jaanch + walk-forward (`backtest/charts.py`, docs/charts/*.png)
+**Chart se pakde gaye data bugs (fix):** (1) VIX 980 minute missing → backtest 15 maan leta tha → nakli SL
+(1-Sep-2025: −₹1,619 asal me +₹620) → ab last VIX; (2) BEES-VWAP har minute ke ratio se aari jaisa → running-mean ratio;
+(3) LIVE VWAP me futures basis har minute → ab smooth average.
+
+**Loss kahan se (249 trades, 2 saal):** false breakout (15 min me wapas ORB ke andar) 103 trades **−₹66k**;
+breakout jo tika **+₹26k**; expiry din −₹23k; 10-11 baje ki entry −₹34k.
+
+**Walk-forward (216 variants: 1/3/5 min, 0-2 confirmation candles, candle-low vs structure SL, VWAP filter,
+start 10:00/10:30, ladder/2R; expiry din skip):** Saal-1 me **0** variant positive; Saal-1 ke top-10 ka Saal-2 average
+**−₹19,829**; dono saal positive: **0**. Timeframe ka fark nahi (1m −₹38k, 3m −₹40k, 5m −₹41k avg).
+False breakout ko "wait karke" pakadna kaam nahi karta — kaunsa breakout tikega yeh sirf baad me pata chalta hai.
+**Nateeja:** NIFTY ORB-breakout option buying me (is data, is cost pe) edge nahi hai. Settings badalne se nahi banega.
+
+## 16. Breakout vs false breakout — event study + fade (500 first breakouts, 2 saal)
+* 76% breakouts 30 min me wapas ORB ke andar (median 2 min). Volume, VWAP doori/slope, gap, ORB size, time —
+  false aur held me fark lagbhag zero. Sirf: PDH/PDL ke paas breakout 87% false, PDH/PDL ke paar 69%.
+* False breakout ko ulta trade (fade, 48 variants): Saal-2 me **0** positive; Saal-1 best (+₹2.8k, 14 trades) → Saal-2 −₹4.9k.
+* Nateeja: ORB edge ke aas-paas NIFTY ka 1-min move zyada tar noise hai — dono taraf (breakout aur fade) charges +
+  premium decay ke baad ghata. ORB family band.
+
+## 17. VWAP setups (`backtest/vwap_lab.py`) — reclaim/trap, loss, pullback, mean-reversion
+Targets: 15-min high/low, PDH/PDL, day high/low, VWAP. 48 variants, Saal-1 pe chuna, Saal-2 pe parkha:
+Saal-1 positive **0**, dono saal positive **0**. Average Saal-1: reclaim/loss −₹41k, pullback −₹26k, mean-rev −₹7k.
+Chart check (07-Jan-2025): setup code sahi trigger karta hai; loss flat-VWAP chop din + ek candle me 100-pt
+reversal (premium stop ke paar) se. Total ~300+ intraday NIFTY option-buying variants (ORB, fade, VWAP) — koi edge nahi.

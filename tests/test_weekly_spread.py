@@ -17,13 +17,24 @@ ws.STATE_FILE = os.path.join(tempfile.mkdtemp(), "weekly_spread.json")
 
 import angel_connector
 from config import Config
+Config.LIVE_TRADING_ENABLED = True       # these tests exercise the LIVE code path on fakes
 from execution.weekly_spread import WeeklySpreadEngine
 from tests.fake_broker import FakeSmartApi, fake_connector
 from tests.test_strategies import make_master
 
 REAL_TIME = angel_connector.time
 TODAY = date.today()
-WED = TODAY + timedelta(days=(2 - TODAY.weekday()) % 7 or 7)       # next Wednesday (expiry exp2 lies after it)
+WED = TODAY + timedelta(days=4)        # test master expiries: today+3, today+10 -> today+4 is exactly 6 days before
+
+
+def next_trading_day(d: date) -> date:
+    nxt = d + timedelta(days=1)
+    while nxt.weekday() >= 5:
+        nxt += timedelta(days=1)
+    return nxt
+
+
+NEXT_DAY = next_trading_day(WED)
 
 
 def setup(mode="PAPER_TRADING"):
@@ -68,11 +79,11 @@ def test_paper_entry_restore_and_ladder_break_even():
     assert eng2.position and eng2.position["label"] == p["label"]
     # +50% of credit (cost 9) -> ladder moves stop to break-even ...
     broker.ltp[f"{tag}24600PE"], broker.ltp[f"{tag}24400PE"] = 12.0, 3.0
-    assert eng2.manage(datetime.combine(WED + timedelta(days=1), time(10, 0))) is None
+    assert eng2.manage(datetime.combine(NEXT_DAY, time(10, 0))) is None
     assert eng2.position["stop_frac"] == 0.0
     # ... market comes back -> exit at break-even instead of a loss
     broker.ltp[f"{tag}24600PE"], broker.ltp[f"{tag}24400PE"] = 31.0, 12.0
-    rec = eng2.manage(datetime.combine(WED + timedelta(days=1), time(11, 0)))
+    rec = eng2.manage(datetime.combine(NEXT_DAY, time(11, 0)))
     assert rec and rec["reason"] == "BREAK_EVEN_EXIT" and eng2.position is None
     assert "WEEKLY" not in led.open_risk and led.daily_net["SELLING"] != 0
     assert WeeklySpreadEngine(eng.conn, eng.inst, led, mode_getter=lambda: "PAPER_TRADING").position is None
@@ -82,11 +93,11 @@ def test_stop_loss_and_missing_quotes():
     broker, eng, led, tag = setup()
     assert enter(eng)
     broker.quotes_down = True
-    assert eng.manage(datetime.combine(WED + timedelta(days=1), time(10, 0))) is None   # no data -> no exit
+    assert eng.manage(datetime.combine(NEXT_DAY, time(10, 0))) is None   # no data -> no exit
     assert eng.position["stale_quotes"] == 1
     broker.quotes_down = False
     broker.ltp[f"{tag}24600PE"], broker.ltp[f"{tag}24400PE"] = 60.0, 25.0            # cost 35 -> loss ~0.94x credit
-    rec = eng.manage(datetime.combine(WED + timedelta(days=1), time(10, 5)))
+    rec = eng.manage(datetime.combine(NEXT_DAY, time(10, 5)))
     assert rec and rec["reason"] == "STOP_LOSS"
 
 

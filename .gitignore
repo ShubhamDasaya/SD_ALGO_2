@@ -32,6 +32,7 @@ logs/
 Thumbs.db
 .vscode/
 .idea/
+image/
 
 
 # Trade journals (personal P&L data)

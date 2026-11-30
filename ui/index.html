@@ -109,6 +109,7 @@
   <span id="pMarket" class="pill"><span class="dot"></span><span>—</span></span>
   <span id="pMode" class="pill"><span class="dot"></span><span>—</span></span>
   <span id="pBot" class="pill"><span class="dot"></span><span>—</span></span>
+  <span id="pMongo" class="pill"><span class="dot"></span><span>—</span></span>
   <div class="spacer"></div>
   <div class="ticker">
     <div><div class="k">NIFTY</div><div class="v mono" id="tSpot">—</div></div>
@@ -286,7 +287,7 @@
     <h3>Aaj ke trades <span class="faint">charges ke baad</span></h3>
     <table><thead><tr><th>Exit</th><th>Engine</th><th>Symbol</th><th>Type</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Exit</th><th class="num">Net</th><th>Reason</th></tr></thead>
     <tbody id="rTrades"><tr><td colspan="9" class="empty">Aaj koi trade nahi</td></tr></tbody></table>
-    <div class="note">Poora record: trade_journal.csv</div>
+    <div class="note">Poora record: MongoDB Atlas (`trade_journal` collection) + local trade_journal.csv backup</div>
   </div>
 </section>
 
@@ -428,6 +429,8 @@ function renderStatus(s){
   pill($("pMode"), s.trading_mode === "LIVE_TRADING" ? "LIVE · real money" : "PAPER", s.trading_mode === "LIVE_TRADING" ? "red" : "blue");
   const st = s.status || "—";
   pill($("pBot"), st === "ACTIVE" ? "Bot active" : st === "PAUSED" ? "Paused" : st === "KILL_SWITCH_HALTED" ? "Kill-switch" : "Outside hours", st === "ACTIVE" ? "green" : st === "KILL_SWITCH_HALTED" ? "red" : "amber");
+  const mg = s.mongodb || {};
+  pill($("pMongo"), mg.connected ? "MongoDB Atlas" : (mg.enabled ? "MongoDB Disconnected" : "MongoDB Off"), mg.connected ? "green" : "amber");
   $("tSpot").textContent = n(s.spot);
   $("tChg").innerHTML = s.change == null ? "—" : `<span class="${cls(s.change)}">${s.change > 0 ? "+" : ""}${n(s.change)} (${n(s.change_pct)}%)</span>`;
   $("tVix").textContent = n(e.vix);

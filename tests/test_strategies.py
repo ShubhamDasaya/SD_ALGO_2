@@ -13,6 +13,7 @@ import execution.risk_ledger as rl
 rl.JOURNAL = os.path.join(tempfile.mkdtemp(), "journal.csv")   # never touch the real journal
 
 from config import Config
+Config.LIVE_TRADING_ENABLED = True       # these tests exercise the LIVE code path on fakes
 from instruments import InstrumentMaster
 from strategy.index_engine import IndexEngine
 from execution.order_manager import OrderManager
@@ -455,6 +456,16 @@ def test_stock_ladder_mode():
         assert manage_position(pos, 1004.9, 1001, t) == "TRAIL_EXIT"
     finally:
         Config.STOCK_EXIT_MODE = old
+
+
+def test_live_hard_lock():
+    fresh_ledger()
+    om = OrderManager(broker="PAPER", mode="PAPER_TRADING")
+    Config.LIVE_TRADING_ENABLED = False
+    try:
+        assert om.toggle_trading_mode("LIVE_TRADING") == "PAPER_TRADING"
+    finally:
+        Config.LIVE_TRADING_ENABLED = True
 
 
 if __name__ == "__main__":          # works without pytest too

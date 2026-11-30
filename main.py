@@ -40,6 +40,18 @@ class MasterAlgoBot:
         self.connector = get_shared_connector() if Config.BROKER == "ANGEL_ONE" else None
         if self.connector is None:
             logger.warning("⚠️ No Angel One session: options use SIMULATED pricing, stock scanner disabled.")
+
+        if Config.USE_MONGODB:
+            try:
+                from database import get_db
+                db = get_db()
+                if db.is_connected():
+                    logger.info(f"🍃 MongoDB Atlas connected (DB: {Config.MONGODB_DB_NAME})")
+                else:
+                    logger.warning("⚠️ MongoDB Atlas connection check failed, running with local CSV fallback.")
+            except Exception as e:
+                logger.warning(f"MongoDB init notice: {e}")
+
         self.instruments = InstrumentMaster()
 
         self.index_engine = IndexEngine()
@@ -135,7 +147,11 @@ class MasterAlgoBot:
             spot = (self.aggregator.cur_1m or (self.aggregator.history_1m[-1] if self.aggregator.history_1m else {})).get("close")
             # Future trades at a premium -> shift futures VWAP onto spot scale
             if fut_ltp > 0 and fut_vwap > 0 and spot:
-                self.index_engine.set_vwap(fut_vwap - (fut_ltp - spot))
+                # smooth the futures-spot basis (a per-minute basis made VWAP jump ~9 pts)
+                self._basis = [x for x in getattr(self, "_basis", []) if x[0] == datetime.now().date()][-60:]
+                self._basis.append((datetime.now().date(), fut_ltp - spot))
+                basis = sum(x[1] for x in self._basis) / len(self._basis)
+                self.index_engine.set_vwap(fut_vwap - basis)
 
     # ------------------------------------------------------------------
     def on_1m_candle(self, candle_1m: dict):
@@ -204,6 +220,10 @@ class MasterAlgoBot:
             self._alert(f"PC timezone is UTC{off}, not IST (UTC+05:30) — every trading window would be wrong. "
                         f"Forced PAPER mode. Set Windows time zone to India Standard Time.")
             self.order_manager.toggle_trading_mode("PAPER_TRADING")
+        if self.order_manager.mode == "LIVE_TRADING" and not Config.LIVE_TRADING_ENABLED:
+            self._alert("TRADING_MODE=LIVE but Config.LIVE_TRADING_ENABLED is False -> forced PAPER (hard lock).")
+            self.order_manager.mode = "PAPER_TRADING"
+            get_ledger().set_mode("PAPER_TRADING")
         if self.order_manager.mode == "LIVE_TRADING":
             self._reconcile(startup=True)
 

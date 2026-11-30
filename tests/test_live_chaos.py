@@ -15,6 +15,7 @@ rl.JOURNAL = os.path.join(tempfile.mkdtemp(), "chaos_journal.csv")
 
 import angel_connector
 from config import Config
+Config.LIVE_TRADING_ENABLED = True       # these tests exercise the LIVE code path on fakes
 from execution.order_manager import OrderManager
 from execution.stock_engine import StockIntradayEngine
 from execution.capital import CapitalManager

@@ -1,5 +1,9 @@
 # SD_ALGO_2 — Strategy research & backtest report (Nov 2026)
 
+> ⚠️ **UPDATE (2-year live simulation, see docs/AUDIT.md §14):** the 3-month results below did NOT hold over
+> Nov-2024 → Nov-2026. The chosen option-buying strategy lost ₹36k and 71 of 72 buying variants were negative;
+> the weekly TREND spread lost ₹4.9k. The numbers below were overfitted to Aug-Nov 2026. LIVE trading is locked.
+
 Capital: ~₹52k (pledged holdings + cash). Risk rules: options max ₹700/day, bot max ₹700/day (realized + open risk; was ₹1,000 during the backtests),
 ₹5,000/month, broker-charge budget ₹200/day. All results below are **after charges**
 (₹20/order, STT 0.15% on option sell side (Budget 2026), exchange/SEBI/GST/stamp, plus 1 pt

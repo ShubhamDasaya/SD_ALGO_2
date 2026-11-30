@@ -158,7 +158,8 @@ class PremarketForecast:
                               f"{Config.SELL_WEEKLY_ENTRY_TIME:%H:%M}, NIFTY 20-din average ke upar = bull put, neeche = bear call, "
                               f"short strike 0.8x expected move door, {Config.SELL_WEEKLY_WING_PTS} pt wing pehle. Stop 0.7x credit "
                               f"(max ₹{Config.SELL_WEEKLY_MAX_LOSS_INR:,.0f}), ladder +30%/45%/60%, target 85%, expiry din 15:10 exit."
-                              + (" Aaj ENTRY ka din hai." if day.weekday() == Config.SELL_WEEKLY_ENTRY_WEEKDAY else ""))
+                              + (" Aaj ENTRY ka din hai." if exp and (exp - day).days == Config.SELL_WEEKLY_ENTRY_DTE
+                                 else ""))
         elif Config.SELL_MODE == "OFF":
             f["plan_sell"] = "OFF."
         else:
@@ -226,6 +227,16 @@ class PremarketForecast:
     # ------------------------------------------------------------------
     def _save(self, f: dict):
         try:
+            # 1. Primary: Save to MongoDB
+            if getattr(Config, "USE_MONGODB", True):
+                try:
+                    from database import get_db
+                    db = get_db()
+                    db.save_forecast(f["for_date"], f)
+                except Exception as ex:
+                    logger.debug(f"Could not save forecast to MongoDB: {ex}")
+
+            # 2. Local files backup
             os.makedirs(OUT_DIR, exist_ok=True)
             base = os.path.join(OUT_DIR, f["for_date"])
             with open(base + ".json", "w", encoding="utf-8") as fh:

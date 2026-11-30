@@ -45,6 +45,16 @@ class Config:
     ANGEL_PIN = os.getenv("PIN", "8153")
     ANGEL_TOTP_SECRET = os.getenv("TOTP_SECRET", "QAJTI3YIFY6JZ2ZML4ROD2UPWQ")
 
+    # =========================================================================
+    # 1B. MONGODB ATLAS DATABASE
+    # =========================================================================
+    MONGODB_URI = os.getenv("MONGODB_URI", "")
+    MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "shubham2001sd_db_user")
+    USE_MONGODB = os.getenv("USE_MONGODB", "true").lower() in ("true", "1", "yes")
+
+    # HARD LOCK: real-money trading is impossible unless this is True (dashboard / config.env can't override).
+    # 2-year live simulation (backtest/live_sim.py): no strategy here is profitable after costs yet -> keep False.
+    LIVE_TRADING_ENABLED = False
     ALLOW_SIMULATED_PAPER = False      # never trade (even paper) on the random fallback feed
 
     # =========================================================================
@@ -161,7 +171,8 @@ class Config:
 
     # --- WEEKLY TREND CREDIT SPREAD (execution/weekly_spread.py) - positional, PAPER until a LIVE pilot ---
     SELL_WEEKLY_ALLOW_LIVE = False      # keep False until the LIVE pilot is done
-    SELL_WEEKLY_ENTRY_WEEKDAY = 2       # Wednesday (best day in the backtest)
+    SELL_WEEKLY_ENTRY_DTE = 6           # enter when the next expiry is 6 calendar days away
+                                        # (Tuesday expiry -> Wednesday; survives any SEBI expiry-day change)
     SELL_WEEKLY_ENTRY_TIME = time(14, 30)
     SELL_WEEKLY_EM_MULT = 0.8           # short strike 0.8 x expected move from spot
     SELL_WEEKLY_WING_PTS = 200

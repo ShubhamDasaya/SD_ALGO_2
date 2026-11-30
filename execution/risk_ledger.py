@@ -23,7 +23,9 @@ from typing import Dict, List, Optional
 from config import Config
 
 logger = logging.getLogger("RiskLedger")
-JOURNAL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "trade_journal.csv")
+DEFAULT_JOURNAL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "trade_journal.csv")
+JOURNAL = DEFAULT_JOURNAL
+USE_MONGODB = getattr(Config, "USE_MONGODB", True)
 FIELDS = ["date", "time", "mode", "engine", "symbol", "type", "side", "qty", "entry", "exit",
           "gross_pnl", "charges", "net_pnl", "reason"]
 ENGINE_CAPS = {"OPTIONS": lambda: Config.MAX_DAILY_LOSS_INR, "STOCKS": lambda: Config.STOCK_MAX_DAILY_LOSS_INR,
@@ -47,6 +49,32 @@ class RiskLedger:
 
     # ------------------------------------------------------------------
     def _load_from_journal(self):
+        # 1. First, attempt to restore from MongoDB if enabled
+        if USE_MONGODB and (JOURNAL == DEFAULT_JOURNAL):
+            try:
+                from database import get_db
+                db = get_db()
+                if db.is_connected():
+                    rows = db.get_journal_trades(mode=self.mode)
+                    if rows:
+                        today = date.today()
+                        for r in rows:
+                            d = datetime.strptime(str(r["date"]), "%Y-%m-%d").date()
+                            if (d.year, d.month) != (today.year, today.month):
+                                continue
+                            net = float(r.get("net_pnl") or 0)
+                            self.monthly_net += net
+                            if d == today and r.get("engine") in self.daily_net:
+                                self.daily_net[r["engine"]] += net
+                                self.daily_charges += float(r.get("charges") or 0)
+                                self.today_rows.append({"engine": r["engine"], "net": net, "reason": r.get("reason")})
+                        logger.info(f"Ledger restored from MongoDB ({self.mode}): month ₹{self.monthly_net:+.0f}, "
+                                    f"today {self.daily_net}, {len(self.today_rows)} exits today")
+                        return
+            except Exception as ex:
+                logger.warning(f"Could not load ledger from MongoDB: {ex}")
+
+        # 2. Local CSV fallback / test file loading
         if not os.path.exists(JOURNAL):
             return
         try:
@@ -64,7 +92,7 @@ class RiskLedger:
                         self.daily_net[r["engine"]] += net
                         self.daily_charges += float(r["charges"] or 0)
                         self.today_rows.append({"engine": r["engine"], "net": net, "reason": r["reason"]})
-            logger.info(f"Ledger restored ({self.mode}): month ₹{self.monthly_net:+.0f}, today {self.daily_net}, "
+            logger.info(f"Ledger restored from CSV ({self.mode}): month ₹{self.monthly_net:+.0f}, today {self.daily_net}, "
                         f"{len(self.today_rows)} exits today")
         except Exception as e:
             logger.warning(f"Could not read journal: {e}")
@@ -174,13 +202,39 @@ class RiskLedger:
                 self.daily_net[engine] = self.daily_net.get(engine, 0.0) + net
                 self.monthly_net += net
                 self.today_rows.append({"engine": engine, "net": net, "reason": reason})
+
+            now = datetime.now()
+            # 1. MongoDB record (primary)
+            if USE_MONGODB and (JOURNAL == DEFAULT_JOURNAL):
+                try:
+                    from database import get_db
+                    db = get_db()
+                    db.record_trade({
+                        "date": now.strftime("%Y-%m-%d"),
+                        "time": now.strftime("%H:%M:%S"),
+                        "mode": mode,
+                        "engine": engine,
+                        "symbol": symbol,
+                        "type": typ,
+                        "side": side,
+                        "qty": qty,
+                        "entry": round(entry, 2),
+                        "exit": round(exit_, 2),
+                        "gross_pnl": round(gross, 2),
+                        "charges": round(charges, 2),
+                        "net_pnl": net,
+                        "reason": reason,
+                    })
+                except Exception as ex:
+                    logger.warning(f"MongoDB record failed: {ex}")
+
+            # 2. Local CSV mirror / audit file
             try:
                 exists = os.path.exists(JOURNAL)
                 with open(JOURNAL, "a", newline="", encoding="utf-8") as f:
                     w = csv.DictWriter(f, fieldnames=FIELDS)
                     if not exists:
                         w.writeheader()
-                    now = datetime.now()
                     w.writerow({"date": now.strftime("%Y-%m-%d"), "time": now.strftime("%H:%M:%S"),
                                 "mode": mode, "engine": engine, "symbol": symbol, "type": typ, "side": side,
                                 "qty": qty, "entry": round(entry, 2), "exit": round(exit_, 2),
